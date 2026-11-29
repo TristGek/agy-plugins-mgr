@@ -12,7 +12,7 @@ async function main() {
     name: 'agy-plugins-mgr',
     fsPath: targetDir,
     isBuiltin: false
-  });
+  }, { allowSelfDelete: true });
   if (res?.ok) {
     console.log(`✅ Uninstalled agy-plugins-mgr (${res.hotApplied ? 'live' : 'restart Antigravity to finish'}).`);
   } else {

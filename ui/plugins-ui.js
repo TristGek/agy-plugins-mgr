@@ -272,6 +272,7 @@
           <div class="ag-pm-list">
             ${state.loading ? `<div class="ag-pm-card">${esc(t('loading'))}</div>` : (
               list.length === 0 ? `<div class="ag-pm-card">${esc(t('empty'))}</div>` : list.map((p) => {
+                const isSelf = Boolean(p.isSelf || p.dir === 'agy-plugins-mgr');
                 const isExp = state.expanded.has(p.dir);
                 const isBusy = state.busyDir === p.dir;
                 const isConfirm = state.confirmDeleteDir === p.dir;
@@ -282,22 +283,25 @@
                         <div class="ag-pm-card-name-row">
                           <span class="ag-pm-card-name">${esc(p.displayName || p.name || p.dir)}</span>
                           ${p.version ? `<span class="ag-pm-card-ver">v${esc(p.version)}</span>` : ''}
-                          <span class="ag-pm-badge">${esc(p.isBuiltin ? t('builtinTag') : t('userTag'))}</span>
+                          <span class="ag-pm-badge">${esc(isSelf ? t('selfTag') : (p.isBuiltin ? t('builtinTag') : t('userTag')))}</span>
                         </div>
                         ${p.description ? `<p class="ag-pm-card-desc" title="${esc(p.description)}">${esc(p.description)}</p>` : ''}
                         <div class="ag-pm-pills">${renderCompPills(p.components)}</div>
                       </div>
                       <div class="ag-pm-card-ctrl">
                         <button class="ag-pm-btn" data-act="expand" data-dir="${esc(p.dir)}">${esc(isExp ? t('collapse') : t('details'))}</button>
-                        <button class="ag-pm-switch ${p.enabled ? 'on' : ''}" data-act="toggle" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''} aria-label="Toggle"></button>
+                        ${isSelf
+                          ? `<span class="ag-pm-badge live" title="${esc(t('selfProtectedTip'))}">${esc(t('selfProtectedBadge'))}</span>`
+                          : `<button class="ag-pm-switch ${p.enabled ? 'on' : ''}" data-act="toggle" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''} aria-label="Toggle"></button>`}
                       </div>
                     </div>
                     ${isExp ? `
                       <div class="ag-pm-details">
                         <div class="ag-pm-detail-row"><span>${esc(t('pathLabel'))}:</span><span class="ag-pm-detail-val">${esc(p.fsPath || p.path || '--')}</span></div>
+                        ${isSelf ? `<div class="ag-pm-detail-row"><span>${esc(t('selfProtectedTip'))}</span></div>` : ''}
                         <div class="ag-pm-detail-actions">
                           <button class="ag-pm-btn" data-act="open-dir" data-dir="${esc(p.dir)}">${esc(t('openDir'))}</button>
-                          ${!p.isBuiltin ? (
+                          ${!p.isBuiltin && !isSelf ? (
                             isConfirm
                               ? `<button class="ag-pm-btn danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('confirmUninstall'))}</button>
                                  <button class="ag-pm-btn" data-act="cancel-delete">${esc(t('cancel'))}</button>`

@@ -30,12 +30,11 @@ async function main() {
   const sameDir = path.resolve(SOURCE_ROOT).toLowerCase() === path.resolve(TARGET_DIR).toLowerCase();
 
   if (!sameDir) {
-    fs.rmSync(TARGET_DIR, { recursive: true, force: true });
     fs.mkdirSync(TARGET_DIR, { recursive: true });
     for (const item of COPY_ITEMS) {
       const src = path.join(SOURCE_ROOT, item);
       if (!fs.existsSync(src)) continue;
-      fs.cpSync(src, path.join(TARGET_DIR, item), { recursive: true });
+      fs.cpSync(src, path.join(TARGET_DIR, item), { recursive: true, force: true });
     }
   }
 
