@@ -51,6 +51,17 @@ chmod +x install.sh && ./install.sh
 
 Or run `node scripts/install.mjs` directly on any platform.
 
+### Install via AI Agent (Antigravity / Cursor / Claude Code)
+
+Send the following prompt directly to your AI coding agent:
+
+```text
+Clone and install the Antigravity Plugins Manager from https://github.com/TristGek/agy-plugins-mgr.git:
+1. Clone the repo (or clone directly into ~/.gemini/config/plugins/agy-plugins-mgr);
+2. Run `node scripts/install.mjs` inside the repository to install and enable the plugin;
+3. Run `node scripts/check.mjs` to verify integrity and let me know if I need to restart Antigravity.
+```
+
 ---
 
 ## Uninstall

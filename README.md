@@ -55,7 +55,18 @@ chmod +x install.sh && ./install.sh
 > 或直接执行跨平台命令：`node scripts/install.mjs`。
 > 也可以直接克隆到 Antigravity 插件目录：`git clone https://github.com/TristGek/agy-plugins-mgr.git ~/.gemini/config/plugins/agy-plugins-mgr`，随后重启 Antigravity 即可生效。
 
-### 方式二：通过已安装的插件管理器直接导入
+### 方式二：让 AI Agent 自动安装（适合 Antigravity / Cursor / Claude Code 等）
+
+直接把下面这句话发给你的 AI 编程助手即可完成克隆、安装与自检：
+
+```text
+请从 https://github.com/TristGek/agy-plugins-mgr.git 克隆并安装 Antigravity 插件管理器 agy-plugins-mgr：
+1. 将仓库克隆到临时目录（或直接克隆至 ~/.gemini/config/plugins/agy-plugins-mgr）；
+2. 在仓库目录运行 node scripts/install.mjs 完成安装与启用；
+3. 运行 node scripts/check.mjs 校验完整性，并告知我是否需要重启 Antigravity。
+```
+
+### 方式三：通过已安装的插件管理器直接导入
 
 直接粘贴本仓库地址即可一键安装：
 
