@@ -1,0 +1,23 @@
+{
+  "name": "agy-plugins-mgr",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Standalone Antigravity Desktop Plugins Manager with native Sidecar Web UI and CDP host integration",
+  "engines": {
+    "node": ">=22.4.0"
+  },
+  "scripts": {
+    "start": "node sidecars/manager/main.mjs",
+    "check": "node scripts/check.mjs",
+    "install-plugin": "node scripts/install.mjs",
+    "uninstall-plugin": "node scripts/uninstall.mjs"
+  },
+  "keywords": [
+    "antigravity",
+    "google-antigravity",
+    "plugins-manager",
+    "antigravity-plugin",
+    "sidecar"
+  ],
+  "license": "MIT"
+}

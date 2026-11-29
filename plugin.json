@@ -1,0 +1,11 @@
+{
+  "name": "agy-plugins-mgr",
+  "displayName": "Plugins Manager",
+  "version": "1.0.0",
+  "description": "Standalone Antigravity Plugins Manager: live toggle, third-party install (npm/Git/archive/local), native Settings & sidebar pin integration, zero external dependencies.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Antigravity Plugins Manager",
+    "List installed Antigravity plugins"
+  ]
+}
