@@ -48,7 +48,10 @@
       toast: null,
       showModal: false,
       installSource: '',
-      installing: false
+      installing: false,
+      showSelfUninstallModal: false,
+      selfCountdown: 3,
+      selfUninstalling: false
     };
 
     const t = (key, vars) => window.__AgyPluginsI18n.t(state.lang, key, vars);
@@ -62,9 +65,11 @@
       }
     };
 
+    const visiblePlugins = () => state.plugins.filter((p) => !(p.isSelf || p.dir === 'agy-plugins-mgr'));
+
     const filteredPlugins = () => {
       const q = state.query.trim().toLowerCase();
-      return state.plugins.filter((p) => {
+      return visiblePlugins().filter((p) => {
         if (state.filter === 'enabled' && !p.enabled) return false;
         if (state.filter === 'disabled' && p.enabled) return false;
         if (state.filter === 'builtin' && !p.isBuiltin) return false;
@@ -76,6 +81,60 @@
           String(p.description || '').toLowerCase().includes(q)
         );
       });
+    };
+
+    const stopSelfCountdown = () => {
+      if (state._selfTimer) {
+        clearInterval(state._selfTimer);
+        state._selfTimer = null;
+      }
+    };
+
+    const openSelfUninstallModal = () => {
+      stopSelfCountdown();
+      state.showSelfUninstallModal = true;
+      state.selfCountdown = 3;
+      state.selfUninstalling = false;
+      render();
+      state._selfTimer = setInterval(() => {
+        if (state.selfCountdown > 1) {
+          state.selfCountdown -= 1;
+          render();
+        } else {
+          state.selfCountdown = 0;
+          stopSelfCountdown();
+          render();
+        }
+      }, 1000);
+    };
+
+    const closeSelfUninstallModal = () => {
+      stopSelfCountdown();
+      state.showSelfUninstallModal = false;
+      state.selfCountdown = 3;
+      render();
+    };
+
+    const handleSelfUninstall = async () => {
+      if (state.selfCountdown > 0 || state.selfUninstalling) return;
+      state.selfUninstalling = true;
+      render();
+      try {
+        const res = await api.post('/api/plugins/uninstall-self', {});
+        if (res?.ok) {
+          closeSelfUninstallModal();
+          setToast(t('selfUninstalledOk'), 'ok');
+          setTimeout(() => {
+            try { window.__agyPluginsMgr?.dispose?.(); } catch {}
+          }, 1500);
+        } else {
+          state.selfUninstalling = false;
+          setToast(res?.error || 'Uninstall failed', 'err');
+        }
+      } catch (err) {
+        state.selfUninstalling = false;
+        setToast(err?.message || String(err), 'err');
+      }
     };
 
     const loadAll = async () => {
@@ -226,6 +285,12 @@
     };
 
     const render = () => {
+      const allVisible = visiblePlugins();
+      const visibleSummary = {
+        total: allVisible.length,
+        enabledCount: allVisible.filter((p) => p.enabled).length,
+        builtinCount: allVisible.filter((p) => p.isBuiltin).length
+      };
       const list = filteredPlugins();
       const showPinBtn = opts.mode === 'cdp-host';
 
@@ -264,15 +329,14 @@
           </div>
 
           <div class="ag-pm-stats">
-            <span>${esc(t('statsTotal', { n: state.summary.total || 0 }))}</span>
-            <span>${esc(t('statsEnabled', { n: state.summary.enabledCount || 0 }))}</span>
-            <span>${esc(t('statsBuiltin', { n: state.summary.builtinCount || 0 }))}</span>
+            <span>${esc(t('statsTotal', { n: visibleSummary.total }))}</span>
+            <span>${esc(t('statsEnabled', { n: visibleSummary.enabledCount }))}</span>
+            <span>${esc(t('statsBuiltin', { n: visibleSummary.builtinCount }))}</span>
           </div>
 
           <div class="ag-pm-list">
             ${state.loading ? `<div class="ag-pm-card">${esc(t('loading'))}</div>` : (
               list.length === 0 ? `<div class="ag-pm-card">${esc(t('empty'))}</div>` : list.map((p) => {
-                const isSelf = Boolean(p.isSelf || p.dir === 'agy-plugins-mgr');
                 const isExp = state.expanded.has(p.dir);
                 const isBusy = state.busyDir === p.dir;
                 const isConfirm = state.confirmDeleteDir === p.dir;
@@ -283,25 +347,22 @@
                         <div class="ag-pm-card-name-row">
                           <span class="ag-pm-card-name">${esc(p.displayName || p.name || p.dir)}</span>
                           ${p.version ? `<span class="ag-pm-card-ver">v${esc(p.version)}</span>` : ''}
-                          <span class="ag-pm-badge">${esc(isSelf ? t('selfTag') : (p.isBuiltin ? t('builtinTag') : t('userTag')))}</span>
+                          <span class="ag-pm-badge">${esc(p.isBuiltin ? t('builtinTag') : t('userTag'))}</span>
                         </div>
                         ${p.description ? `<p class="ag-pm-card-desc" title="${esc(p.description)}">${esc(p.description)}</p>` : ''}
                         <div class="ag-pm-pills">${renderCompPills(p.components)}</div>
                       </div>
                       <div class="ag-pm-card-ctrl">
                         <button class="ag-pm-btn" data-act="expand" data-dir="${esc(p.dir)}">${esc(isExp ? t('collapse') : t('details'))}</button>
-                        ${isSelf
-                          ? `<span class="ag-pm-badge live" title="${esc(t('selfProtectedTip'))}">${esc(t('selfProtectedBadge'))}</span>`
-                          : `<button class="ag-pm-switch ${p.enabled ? 'on' : ''}" data-act="toggle" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''} aria-label="Toggle"></button>`}
+                        <button class="ag-pm-switch ${p.enabled ? 'on' : ''}" data-act="toggle" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''} aria-label="Toggle"></button>
                       </div>
                     </div>
                     ${isExp ? `
                       <div class="ag-pm-details">
                         <div class="ag-pm-detail-row"><span>${esc(t('pathLabel'))}:</span><span class="ag-pm-detail-val">${esc(p.fsPath || p.path || '--')}</span></div>
-                        ${isSelf ? `<div class="ag-pm-detail-row"><span>${esc(t('selfProtectedTip'))}</span></div>` : ''}
                         <div class="ag-pm-detail-actions">
                           <button class="ag-pm-btn" data-act="open-dir" data-dir="${esc(p.dir)}">${esc(t('openDir'))}</button>
-                          ${!p.isBuiltin && !isSelf ? (
+                          ${!p.isBuiltin ? (
                             isConfirm
                               ? `<button class="ag-pm-btn danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('confirmUninstall'))}</button>
                                  <button class="ag-pm-btn" data-act="cancel-delete">${esc(t('cancel'))}</button>`
@@ -314,6 +375,29 @@
               }).join('')
             )}
           </div>
+
+          <div class="ag-pm-danger-zone">
+            <div>
+              <p class="ag-pm-danger-title">${esc(t('selfFooterTitle'))}</p>
+              <p class="ag-pm-danger-desc">${esc(t('selfFooterDesc'))}</p>
+            </div>
+            <button class="ag-pm-btn danger" data-act="open-self-uninstall">${esc(t('selfUninstallBtn'))}</button>
+          </div>
+
+          ${state.showSelfUninstallModal ? `
+            <div class="ag-pm-modal-backdrop" data-act="close-self-modal-bg">
+              <div class="ag-pm-modal">
+                <h3>${esc(t('selfModalTitle'))}</h3>
+                <p class="ag-pm-modal-desc">${esc(t('selfModalDesc'))}</p>
+                <div class="ag-pm-modal-footer">
+                  <button class="ag-pm-btn" data-act="close-self-modal" ${state.selfUninstalling ? 'disabled' : ''}>${esc(t('cancel'))}</button>
+                  <button class="ag-pm-btn danger" data-act="confirm-self-uninstall" ${state.selfCountdown > 0 || state.selfUninstalling ? 'disabled' : ''}>
+                    ${esc(state.selfUninstalling ? t('selfUninstalling') : (state.selfCountdown > 0 ? t('selfConfirmCountdown', { s: state.selfCountdown }) : t('selfConfirmNow')))}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
 
           ${state.showModal ? `
             <div class="ag-pm-modal-backdrop" data-act="close-modal-bg">
@@ -379,6 +463,10 @@
           const act = el.getAttribute('data-act');
           const dir = el.getAttribute('data-dir');
           if (act === 'close-modal-bg' && e.target !== el) return;
+          if (act === 'close-self-modal-bg' && e.target !== el) return;
+          if (act === 'open-self-uninstall') return void openSelfUninstallModal();
+          if (act === 'close-self-modal' || act === 'close-self-modal-bg') return void closeSelfUninstallModal();
+          if (act === 'confirm-self-uninstall') return void handleSelfUninstall();
           if (act === 'refresh') return void loadAll();
           if (act === 'pin') {
             const nextPin = !state.pinnedToSidebar;
@@ -423,7 +511,7 @@
     };
 
     void loadAll();
-    return { reload: loadAll, destroy() { clearTimeout(state._toastTimer); container.innerHTML = ''; } };
+    return { reload: loadAll, destroy() { clearTimeout(state._toastTimer); stopSelfCountdown(); container.innerHTML = ''; } };
   }
 
   window.__AgyPluginsUi = { mount };
