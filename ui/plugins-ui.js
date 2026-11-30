@@ -47,9 +47,11 @@
       query: '',
       filter: 'all',
       expanded: new Set(),
+      pendingRestartDirs: new Set(),
       confirmDeleteDir: null,
       busyDir: null,
       toast: null,
+      noticeModal: null,
       showModal: false,
       installSource: '',
       installing: false,
@@ -212,12 +214,34 @@
         const res = await api.post('/api/plugins/toggle', { dir: plugin.dir, enabled: nextEnabled });
         if (res?.ok) {
           if (Array.isArray(res.plugins)) state.plugins = res.plugins;
-          if (!nextEnabled && plugin.dir === 'agy-powertools') {
-            try { window.__agyPowertools?.dispose?.(); } catch {}
+          const displayName = plugin.displayName || plugin.name || plugin.dir;
+          if (res.actionRequired === 'reinstall-asar') {
+            state.noticeModal = {
+              kind: 'asar-reinstall',
+              title: t('asarModalTitle'),
+              desc: t('asarModalDesc', { name: displayName }),
+              command: res.installCmd || ''
+            };
+          } else if (res.restartRequired || res.restartRecommended) {
+            state.pendingRestartDirs.add(plugin.dir);
+            if (!nextEnabled && plugin.dir === 'agy-powertools') {
+              try { window.__agyPowertools?.dispose?.(); } catch {}
+            }
+            state.noticeModal = {
+              kind: 'restart',
+              title: t('restartModalTitle'),
+              desc: t('restartModalToggleDesc', {
+                name: displayName,
+                state: nextEnabled ? t('stateEnabled') : t('stateDisabled')
+              })
+            };
+          } else {
+            state.pendingRestartDirs.delete(plugin.dir);
+            if (!nextEnabled && plugin.dir === 'agy-powertools') {
+              try { window.__agyPowertools?.dispose?.(); } catch {}
+            }
+            setToast(t('toggledLive'), 'ok');
           }
-          if (res.restartRequired) setToast(t('toggledRestart'), 'info');
-          else if (res.restartRecommended) setToast(t('toggledRecommendRestart'), 'info');
-          else setToast(t('toggledLive'), 'ok');
         } else {
           setToast(res?.error || 'Toggle failed', 'err');
         }
@@ -248,7 +272,15 @@
             try { window.__agyPowertools?.dispose?.(); } catch {}
           }
           if (Array.isArray(res.plugins)) state.plugins = res.plugins;
-          setToast(t('deletedOk'), 'ok');
+          if (res.restartRequired) {
+            state.noticeModal = {
+              kind: 'restart',
+              title: t('restartModalTitle'),
+              desc: t('restartModalDeleteDesc', { name: plugin.displayName || plugin.name || plugin.dir })
+            };
+          } else {
+            setToast(t('deletedOk'), 'ok');
+          }
         } else {
           setToast(res?.error || 'Uninstall failed', 'err');
         }
@@ -275,7 +307,16 @@
           state.showModal = false;
           state.installSource = '';
           if (Array.isArray(res.plugins)) state.plugins = res.plugins;
-          setToast(res.hotApplied ? t('installOkLive') : t('installOkRestart'), 'ok');
+          if (res.restartRequired) {
+            if (res.dir) state.pendingRestartDirs.add(res.dir);
+            state.noticeModal = {
+              kind: 'restart',
+              title: t('restartModalTitle'),
+              desc: t('restartModalInstallDesc', { name: res.dir || 'Plugin' })
+            };
+          } else {
+            setToast(t('installOkLive'), 'ok');
+          }
         } else {
           setToast(res?.error || 'Install failed', 'err');
         }
@@ -325,6 +366,7 @@
                 <span class="ag-pm-item-name">${esc(p.displayName || p.name || p.dir)}</span>
                 ${p.isDesktopExtension ? `<span class="ag-pm-pill is-purple">${esc(t('desktopTag'))}</span>` : ''}
                 ${p.isBuiltin ? `<span class="ag-pm-pill is-purple">${esc(t('builtinTag'))}</span>` : ''}
+                ${state.pendingRestartDirs.has(p.dir) ? `<span class="ag-pm-pill is-warn">${esc(t('pendingRestartTag'))}</span>` : ''}
                 ${p.version ? `<span class="ag-pm-pill">v${esc(p.version)}</span>` : ''}
                 <span class="ag-pm-pill is-dir">${esc(p.dir)}</span>
               </div>
@@ -349,13 +391,15 @@
               <div class="ag-pm-detail-actions">
                 <button type="button" class="ag-pm-btn" data-act="open-dir" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('openDir'))}</button>
                 ${p.isBuiltin ? `<span class="ag-pm-pill">${esc(t('builtinCannotDelete'))}</span>` : (
-                  isConfirm
-                    ? `<span class="ag-pm-confirm-row">
-                        <span>${esc(t('confirmDeleteText'))}</span>
-                        <button type="button" class="ag-pm-btn is-danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('confirmUninstall'))}</button>
-                        <button type="button" class="ag-pm-btn" data-act="cancel-delete">${esc(t('cancel'))}</button>
-                      </span>`
-                    : `<button type="button" class="ag-pm-btn is-danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('uninstall'))}</button>`
+                  p.isDesktopExtension ? `<span class="ag-pm-pill">${esc(t('desktopCannotDelete'))}</span>` : (
+                    isConfirm
+                      ? `<span class="ag-pm-confirm-row">
+                          <span>${esc(t('confirmDeleteText'))}</span>
+                          <button type="button" class="ag-pm-btn is-danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('confirmUninstall'))}</button>
+                          <button type="button" class="ag-pm-btn" data-act="cancel-delete">${esc(t('cancel'))}</button>
+                        </span>`
+                      : `<button type="button" class="ag-pm-btn is-danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('uninstall'))}</button>`
+                  )
                 )}
               </div>
             </div>
@@ -465,6 +509,23 @@
 
           ${state.toast ? `<div class="ag-pm-toast ${esc(state.toast.kind)}">${esc(state.toast.msg)}</div>` : ''}
 
+          ${state.noticeModal ? `
+            <div class="ag-pm-modal-backdrop" data-act="close-notice-modal-bg">
+              <div class="ag-pm-modal" role="dialog" aria-modal="true">
+                <div class="ag-pm-modal-hdr">
+                  <h2 class="ag-pm-modal-title">${esc(state.noticeModal.title)}</h2>
+                  <button type="button" class="ag-pm-modal-close" data-act="close-notice-modal">×</button>
+                </div>
+                <p class="ag-pm-modal-desc">${esc(state.noticeModal.desc)}</p>
+                ${state.noticeModal.command ? `<div class="ag-pm-code-box">${esc(state.noticeModal.command)}</div>` : ''}
+                <div class="ag-pm-modal-footer">
+                  ${state.noticeModal.command ? `<button type="button" class="ag-pm-btn" data-act="copy-notice-cmd">${esc(t('copyCmdBtn'))}</button>` : ''}
+                  <button type="button" class="ag-pm-btn is-primary" data-act="close-notice-modal">${esc(t('restartModalBtnOk'))}</button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+
           ${state.showSelfUninstallModal ? `
             <div class="ag-pm-modal-backdrop" data-act="close-self-modal-bg">
               <div class="ag-pm-modal" role="dialog" aria-modal="true">
@@ -558,6 +619,17 @@
           const dir = el.getAttribute('data-dir');
           if (act === 'close-modal-bg' && e.target !== el) return;
           if (act === 'close-self-modal-bg' && e.target !== el) return;
+          if (act === 'close-notice-modal-bg' && e.target !== el) return;
+          if (act === 'close-notice-modal' || act === 'close-notice-modal-bg') {
+            state.noticeModal = null;
+            render();
+            return;
+          }
+          if (act === 'copy-notice-cmd' && state.noticeModal?.command) {
+            try { await navigator.clipboard.writeText(state.noticeModal.command); } catch {}
+            setToast(t('copiedToast'), 'ok');
+            return;
+          }
           if (act === 'toggle-lang-menu') {
             e.stopPropagation();
             state.showLangMenu = !state.showLangMenu;
@@ -617,10 +689,11 @@
       }
     };
     const onDocKeydown = (e) => {
-      if (state.showLangMenu && e.key === 'Escape') {
-        state.showLangMenu = false;
-        render();
-      }
+      if (e.key !== 'Escape') return;
+      if (state.showLangMenu) { state.showLangMenu = false; render(); return; }
+      if (state.noticeModal) { state.noticeModal = null; render(); return; }
+      if (state.showModal && !state.installing) { state.showModal = false; render(); return; }
+      if (state.showSelfUninstallModal && !state.selfUninstalling) { closeSelfUninstallModal(); }
     };
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeydown);

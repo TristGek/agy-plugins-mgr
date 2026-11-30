@@ -471,6 +471,22 @@
   border-color: transparent;
   color: var(--ag-pm-purple);
 }
+.ag-pm-pill.is-warn {
+  background: var(--ag-pm-warn-bg);
+  border-color: transparent;
+  color: var(--ag-pm-warn);
+}
+.ag-pm-code-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ag-pm-border-control);
+  background: var(--ag-pm-bg-inset);
+  color: var(--ag-pm-text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  user-select: all;
+}
 .ag-pm-pill.is-dir {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
