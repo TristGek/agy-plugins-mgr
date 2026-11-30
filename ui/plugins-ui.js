@@ -5,7 +5,11 @@
   }
 
   function pinSvg() {
-    return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(45deg)"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+    return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+  }
+
+  function downloadSvg() {
+    return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
   }
 
   function createApiClient() {
@@ -31,15 +35,15 @@
 
   function mount(container, opts = {}) {
     const api = createApiClient();
+    const detectedLang = window.__AgyPluginsI18n?.detectClientLang?.() || 'en';
     const state = {
-      lang: 'zh-CN',
+      lang: detectedLang,
       pinnedToSidebar: false,
       registryMode: 'official',
       customRegistryUrl: '',
       loading: true,
       liveAvailable: false,
       plugins: [],
-      summary: { total: 0, enabledCount: 0, builtinCount: 0 },
       query: '',
       filter: 'all',
       expanded: new Set(),
@@ -61,25 +65,37 @@
       render();
       if (msg) {
         clearTimeout(state._toastTimer);
-        state._toastTimer = setTimeout(() => { state.toast = null; render(); }, 4500);
+        state._toastTimer = setTimeout(() => { state.toast = null; render(); }, 3200);
       }
     };
 
+    // Hide only Plugins Manager (agy-plugins-mgr) itself; keep all other user/desktop/builtin plugins intact.
     const visiblePlugins = () => state.plugins.filter((p) => !(p.isSelf || p.dir === 'agy-plugins-mgr'));
+
+    const matchesSearch = (p, q) => {
+      if (!q) return true;
+      const c = p.components || {};
+      const hay = [
+        p.displayName,
+        p.name,
+        p.dir,
+        p.description,
+        p.version,
+        ...(Array.isArray(c.skills) ? c.skills : []),
+        ...(Array.isArray(c.agents) ? c.agents : []),
+        ...(Array.isArray(c.rules) ? c.rules : []),
+        ...(Array.isArray(c.mcpServers) ? c.mcpServers : []),
+        ...(Array.isArray(c.sidecars) ? c.sidecars : [])
+      ].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    };
 
     const filteredPlugins = () => {
       const q = state.query.trim().toLowerCase();
       return visiblePlugins().filter((p) => {
         if (state.filter === 'enabled' && !p.enabled) return false;
         if (state.filter === 'disabled' && p.enabled) return false;
-        if (state.filter === 'builtin' && !p.isBuiltin) return false;
-        if (!q) return true;
-        return (
-          String(p.displayName || '').toLowerCase().includes(q) ||
-          String(p.name || '').toLowerCase().includes(q) ||
-          String(p.dir || '').toLowerCase().includes(q) ||
-          String(p.description || '').toLowerCase().includes(q)
-        );
+        return matchesSearch(p, q);
       });
     };
 
@@ -137,7 +153,7 @@
       }
     };
 
-    const loadAll = async () => {
+    const loadAll = async (isUserRefresh = false) => {
       state.loading = true;
       render();
       try {
@@ -146,16 +162,20 @@
           api.get('/api/plugins')
         ]);
         if (settingsRes?.ok && settingsRes.settings) {
-          state.lang = settingsRes.settings.language || 'zh-CN';
+          const savedLang = settingsRes.settings.language;
+          state.lang = ['zh-CN', 'zh-TW', 'en'].includes(savedLang)
+            ? savedLang
+            : (window.__AgyPluginsI18n?.detectClientLang?.() || 'en');
           state.pinnedToSidebar = Boolean(settingsRes.settings.pinnedToSidebar);
           state.registryMode = settingsRes.settings.registryMode || 'official';
           state.customRegistryUrl = settingsRes.settings.customRegistryUrl || '';
           opts.onPinChange?.(state.pinnedToSidebar);
+          opts.onLangChange?.(state.lang);
         }
         if (pluginsRes?.ok) {
           state.plugins = Array.isArray(pluginsRes.plugins) ? pluginsRes.plugins : [];
-          state.summary = pluginsRes.summary || { total: state.plugins.length, enabledCount: 0, builtinCount: 0 };
           state.liveAvailable = Boolean(pluginsRes.liveAvailable);
+          if (isUserRefresh) setToast(t('refreshedToast'), 'ok');
         } else {
           setToast(pluginsRes?.error || 'Failed to load plugins', 'err');
         }
@@ -171,11 +191,14 @@
       try {
         const res = await api.post('/api/settings', patch);
         if (res?.ok && res.settings) {
-          state.lang = res.settings.language;
+          if (['zh-CN', 'zh-TW', 'en'].includes(res.settings.language)) {
+            state.lang = res.settings.language;
+          }
           state.pinnedToSidebar = Boolean(res.settings.pinnedToSidebar);
           state.registryMode = res.settings.registryMode;
           state.customRegistryUrl = res.settings.customRegistryUrl;
           opts.onPinChange?.(state.pinnedToSidebar);
+          opts.onLangChange?.(state.lang);
         }
       } catch {}
     };
@@ -187,10 +210,7 @@
         const nextEnabled = !plugin.enabled;
         const res = await api.post('/api/plugins/toggle', { dir: plugin.dir, enabled: nextEnabled });
         if (res?.ok) {
-          if (Array.isArray(res.plugins)) {
-            state.plugins = res.plugins;
-            state.summary = res.summary || state.summary;
-          }
+          if (Array.isArray(res.plugins)) state.plugins = res.plugins;
           if (!nextEnabled && plugin.dir === 'agy-powertools') {
             try { window.__agyPowertools?.dispose?.(); } catch {}
           }
@@ -226,10 +246,7 @@
           if (plugin.dir === 'agy-powertools') {
             try { window.__agyPowertools?.dispose?.(); } catch {}
           }
-          if (Array.isArray(res.plugins)) {
-            state.plugins = res.plugins;
-            state.summary = res.summary || state.summary;
-          }
+          if (Array.isArray(res.plugins)) state.plugins = res.plugins;
           setToast(t('deletedOk'), 'ok');
         } else {
           setToast(res?.error || 'Uninstall failed', 'err');
@@ -256,10 +273,7 @@
         if (res?.ok) {
           state.showModal = false;
           state.installSource = '';
-          if (Array.isArray(res.plugins)) {
-            state.plugins = res.plugins;
-            state.summary = res.summary || state.summary;
-          }
+          if (Array.isArray(res.plugins)) state.plugins = res.plugins;
           setToast(res.hotApplied ? t('installOkLive') : t('installOkRestart'), 'ok');
         } else {
           setToast(res?.error || 'Install failed', 'err');
@@ -272,126 +286,183 @@
       }
     };
 
-    const renderCompPills = (c) => {
+    const buildChipsHtml = (c) => {
       if (!c) return '';
-      const pills = [];
-      if (c.skills?.length) pills.push(`${t('compSkills')}: ${c.skills.length}`);
-      if (c.agents?.length) pills.push(`${t('compAgents')}: ${c.agents.length}`);
-      if (c.rules?.length) pills.push(`${t('compRules')}: ${c.rules.length}`);
-      if (c.hasHooks) pills.push(t('compHooks'));
-      if (c.mcpServers?.length) pills.push(`${t('compMcp')}: ${c.mcpServers.length}`);
-      if (c.sidecars?.length) pills.push(`${t('compSidecars')}: ${c.sidecars.length}`);
-      return pills.map((label) => `<span class="ag-pm-pill">${esc(label)}</span>`).join('');
+      const chips = [];
+      if (c.skills?.length) chips.push(`${c.skills.length} ${t('compSkills')}`);
+      if (c.agents?.length) chips.push(`${c.agents.length} ${t('compAgents')}`);
+      if (c.rules?.length) chips.push(`${c.rules.length} ${t('compRules')}`);
+      if (c.mcpServers?.length) chips.push(`${c.mcpServers.length} ${t('compMcp')}`);
+      if (c.sidecars?.length) chips.push(`${c.sidecars.length} ${t('compSidecars')}`);
+      if (c.hasHooks) chips.push(t('compHooks'));
+      if (!chips.length) return '';
+      return `<div class="ag-pm-item-chips">${chips.map((ch) => `<span class="ag-pm-chip">${esc(ch)}</span>`).join('')}</div>`;
+    };
+
+    const buildComponentsSummary = (c) => {
+      if (!c) return t('componentsNone');
+      const parts = [
+        c.skills?.length ? `Skills: ${c.skills.join(', ')}` : '',
+        c.agents?.length ? `Agents: ${c.agents.join(', ')}` : '',
+        c.rules?.length ? `Rules: ${c.rules.join(', ')}` : '',
+        c.mcpServers?.length ? `MCP: ${c.mcpServers.join(', ')}` : '',
+        c.sidecars?.length ? `Sidecar: ${c.sidecars.join(', ')}` : '',
+        c.hasHooks ? 'Hooks: hooks.json' : ''
+      ].filter(Boolean);
+      return parts.length ? parts.join(' / ') : t('componentsNone');
+    };
+
+    const renderItemHtml = (p) => {
+      const isExp = state.expanded.has(p.dir);
+      const isBusy = state.busyDir === p.dir;
+      const isConfirm = state.confirmDeleteDir === p.dir;
+      return `
+        <div class="ag-pm-item" data-dir="${esc(p.dir)}">
+          <div class="ag-pm-item-main">
+            <div class="ag-pm-item-info">
+              <div class="ag-pm-item-head">
+                <span class="ag-pm-item-name">${esc(p.displayName || p.name || p.dir)}</span>
+                ${p.isDesktopExtension ? `<span class="ag-pm-pill is-purple">${esc(t('desktopTag'))}</span>` : ''}
+                ${p.isBuiltin ? `<span class="ag-pm-pill is-purple">${esc(t('builtinTag'))}</span>` : ''}
+                ${p.version ? `<span class="ag-pm-pill">v${esc(p.version)}</span>` : ''}
+                <span class="ag-pm-pill is-dir">${esc(p.dir)}</span>
+              </div>
+              ${p.description ? `<div class="ag-pm-item-desc">${esc(p.description)}</div>` : ''}
+              ${buildChipsHtml(p.components)}
+            </div>
+            <div class="ag-pm-item-controls">
+              <button type="button" class="ag-pm-btn" data-act="expand" data-dir="${esc(p.dir)}" aria-expanded="${isExp ? 'true' : 'false'}">${esc(isExp ? t('collapse') : t('details'))}</button>
+              <button type="button" class="ag-pm-switch" role="switch" aria-checked="${p.enabled ? 'true' : 'false'}" aria-label="${esc(p.displayName || p.dir)}" data-act="toggle" data-dir="${esc(p.dir)}" ${isBusy || p.forceDisabled ? 'disabled' : ''}></button>
+            </div>
+          </div>
+          ${isExp ? `
+            <div class="ag-pm-details">
+              <div class="ag-pm-detail-grid">
+                <div class="ag-pm-detail-key">${esc(t('dirIdLabel'))}</div>
+                <div class="ag-pm-detail-val">${esc(p.dir)}</div>
+                <div class="ag-pm-detail-key">${esc(t('pathLabel'))}</div>
+                <div class="ag-pm-detail-val">${esc(p.fsPath || p.path || '--')}</div>
+                <div class="ag-pm-detail-key">${esc(t('componentsLabel'))}</div>
+                <div class="ag-pm-detail-val is-prose">${esc(buildComponentsSummary(p.components))}</div>
+              </div>
+              <div class="ag-pm-detail-actions">
+                <button type="button" class="ag-pm-btn" data-act="open-dir" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('openDir'))}</button>
+                ${p.isBuiltin ? `<span class="ag-pm-pill">${esc(t('builtinCannotDelete'))}</span>` : (
+                  isConfirm
+                    ? `<span class="ag-pm-confirm-row">
+                        <span>${esc(t('confirmDeleteText'))}</span>
+                        <button type="button" class="ag-pm-btn is-danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('confirmUninstall'))}</button>
+                        <button type="button" class="ag-pm-btn" data-act="cancel-delete">${esc(t('cancel'))}</button>
+                      </span>`
+                    : `<button type="button" class="ag-pm-btn is-danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('uninstall'))}</button>`
+                )}
+              </div>
+            </div>
+          ` : ''}
+        </div>`;
+    };
+
+    const renderGroupHtml = (title, items) => {
+      if (!items.length) return '';
+      return `
+        <div class="ag-pm-group">
+          <div class="ag-pm-group-hdr">
+            <h2 class="ag-pm-group-title">${esc(title)} (${items.length})</h2>
+          </div>
+          <div class="ag-pm-card">
+            ${items.map(renderItemHtml).join('')}
+          </div>
+        </div>`;
     };
 
     const render = () => {
-      const allVisible = visiblePlugins();
-      const visibleSummary = {
-        total: allVisible.length,
-        enabledCount: allVisible.filter((p) => p.enabled).length,
-        builtinCount: allVisible.filter((p) => p.isBuiltin).length
-      };
       const list = filteredPlugins();
+      const userPlugins = list.filter((p) => !p.isBuiltin && !p.isDesktopExtension);
+      const desktopPlugins = list.filter((p) => p.isDesktopExtension);
+      const builtinPlugins = list.filter((p) => p.isBuiltin && !p.isDesktopExtension);
       const showPinBtn = opts.mode === 'cdp-host';
 
+      const listBodyHtml = state.loading
+        ? `<div class="ag-pm-card"><div class="ag-pm-empty">${esc(t('loading'))}</div></div>`
+        : (list.length === 0
+          ? `<div class="ag-pm-card"><div class="ag-pm-empty">${esc(t('empty'))}</div></div>`
+          : [
+              renderGroupHtml(t('groupUser'), userPlugins),
+              renderGroupHtml(t('groupDesktop'), desktopPlugins),
+              renderGroupHtml(t('groupBuiltin'), builtinPlugins)
+            ].filter(Boolean).join(''));
+
       container.innerHTML = `
-        <div class="ag-pm-wrap">
-          <div class="ag-pm-header">
-            <div>
+        <section class="ag-pm-page" aria-label="${esc(t('title'))}">
+          <header class="ag-pm-header">
+            <div class="ag-pm-title-wrap">
               <div class="ag-pm-title-row">
-                <h2 class="ag-pm-title">${esc(t('title'))}</h2>
-                <span class="ag-pm-badge ${state.liveAvailable ? 'live' : 'fallback'}">${esc(state.liveAvailable ? t('liveBadge') : t('fallbackBadge'))}</span>
+                <h1 class="ag-pm-title">${esc(t('title'))}</h1>
+                <span class="ag-pm-source-pill" data-tone="${state.liveAvailable ? 'ok' : 'warn'}">${esc(state.liveAvailable ? t('liveBadge') : t('fallbackBadge'))}</span>
               </div>
               <p class="ag-pm-subtitle">${esc(t('subtitle'))}</p>
             </div>
-            <div class="ag-pm-actions">
-              <div class="ag-pm-lang-group">
-                <button class="ag-pm-lang-btn ${state.lang === 'zh-CN' ? 'active' : ''}" data-lang="zh-CN">简</button>
-                <button class="ag-pm-lang-btn ${state.lang === 'zh-TW' ? 'active' : ''}" data-lang="zh-TW">繁</button>
-                <button class="ag-pm-lang-btn ${state.lang === 'en' ? 'active' : ''}" data-lang="en">EN</button>
+            <div class="ag-pm-header-actions">
+              <div class="ag-pm-lang-select-wrap">
+                <select class="ag-pm-lang-select" aria-label="Language">
+                  <option value="zh-CN" ${state.lang === 'zh-CN' ? 'selected' : ''}>简体中文</option>
+                  <option value="zh-TW" ${state.lang === 'zh-TW' ? 'selected' : ''}>繁體中文</option>
+                  <option value="en" ${state.lang === 'en' ? 'selected' : ''}>English</option>
+                </select>
+                <span class="ag-pm-lang-select-arrow" aria-hidden="true">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                </span>
               </div>
-              ${showPinBtn ? `<button class="ag-pm-btn icon-only ${state.pinnedToSidebar ? 'pinned' : ''}" data-act="pin" title="${esc(state.pinnedToSidebar ? t('unpinTip') : t('pinTip'))}">${pinSvg()}</button>` : ''}
-              <button class="ag-pm-btn" data-act="refresh">${esc(t('refresh'))}</button>
-              <button class="ag-pm-btn primary" data-act="open-install">+ ${esc(t('installBtn'))}</button>
+              ${showPinBtn ? `<button type="button" class="ag-pm-btn ag-pm-pin-icon-btn ${state.pinnedToSidebar ? 'is-pinned' : ''}" data-act="pin" aria-pressed="${state.pinnedToSidebar ? 'true' : 'false'}" title="${esc(state.pinnedToSidebar ? t('unpinTip') : t('pinTip'))}">${pinSvg()}</button>` : ''}
             </div>
-          </div>
+          </header>
 
-          ${state.toast ? `<div class="ag-pm-toast ${esc(state.toast.kind)}">${esc(state.toast.msg)}</div>` : ''}
+          <button type="button" class="ag-pm-install-entry" data-act="open-install">
+            <span class="ag-pm-install-entry-icon" aria-hidden="true">${downloadSvg()}</span>
+            <span class="ag-pm-install-entry-text">
+              <span class="ag-pm-install-entry-title">${esc(t('installEntryTitle'))}</span>
+              <span class="ag-pm-install-entry-sub">${esc(t('installEntrySub'))}</span>
+            </span>
+          </button>
 
           <div class="ag-pm-toolbar">
-            <input class="ag-pm-search" type="search" value="${esc(state.query)}" placeholder="${esc(t('searchPlaceholder'))}" />
-            <div class="ag-pm-tabs">
-              ${['all', 'enabled', 'disabled', 'builtin'].map((f) => {
-                const key = 'filter' + f[0].toUpperCase() + f.slice(1);
-                return `<button class="ag-pm-tab ${state.filter === f ? 'active' : ''}" data-filter="${f}">${esc(t(key))}</button>`;
-              }).join('')}
+            <div class="ag-pm-search-wrap">
+              <input class="ag-pm-search-input" type="search" value="${esc(state.query)}" placeholder="${esc(t('searchPlaceholder'))}" />
+            </div>
+            <div class="ag-pm-toolbar-right">
+              <div class="ag-pm-filter-seg" role="tablist">
+                ${['all', 'enabled', 'disabled'].map((f) => {
+                  const key = 'filter' + f[0].toUpperCase() + f.slice(1);
+                  return `<button type="button" class="ag-pm-seg-btn ${state.filter === f ? 'is-active' : ''}" data-filter="${f}" role="tab" aria-selected="${state.filter === f ? 'true' : 'false'}">${esc(t(key))}</button>`;
+                }).join('')}
+              </div>
+              <button type="button" class="ag-pm-btn ag-pm-refresh-btn" data-act="refresh">${esc(t('refresh'))}</button>
             </div>
           </div>
 
-          <div class="ag-pm-stats">
-            <span>${esc(t('statsTotal', { n: visibleSummary.total }))}</span>
-            <span>${esc(t('statsEnabled', { n: visibleSummary.enabledCount }))}</span>
-            <span>${esc(t('statsBuiltin', { n: visibleSummary.builtinCount }))}</span>
-          </div>
-
-          <div class="ag-pm-list">
-            ${state.loading ? `<div class="ag-pm-card">${esc(t('loading'))}</div>` : (
-              list.length === 0 ? `<div class="ag-pm-card">${esc(t('empty'))}</div>` : list.map((p) => {
-                const isExp = state.expanded.has(p.dir);
-                const isBusy = state.busyDir === p.dir;
-                const isConfirm = state.confirmDeleteDir === p.dir;
-                return `
-                  <div class="ag-pm-card" data-dir="${esc(p.dir)}">
-                    <div class="ag-pm-card-top">
-                      <div class="ag-pm-card-meta">
-                        <div class="ag-pm-card-name-row">
-                          <span class="ag-pm-card-name">${esc(p.displayName || p.name || p.dir)}</span>
-                          ${p.version ? `<span class="ag-pm-card-ver">v${esc(p.version)}</span>` : ''}
-                          <span class="ag-pm-badge">${esc(p.isBuiltin ? t('builtinTag') : t('userTag'))}</span>
-                        </div>
-                        ${p.description ? `<p class="ag-pm-card-desc" title="${esc(p.description)}">${esc(p.description)}</p>` : ''}
-                        <div class="ag-pm-pills">${renderCompPills(p.components)}</div>
-                      </div>
-                      <div class="ag-pm-card-ctrl">
-                        <button class="ag-pm-btn" data-act="expand" data-dir="${esc(p.dir)}">${esc(isExp ? t('collapse') : t('details'))}</button>
-                        <button class="ag-pm-switch ${p.enabled ? 'on' : ''}" data-act="toggle" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''} aria-label="Toggle"></button>
-                      </div>
-                    </div>
-                    ${isExp ? `
-                      <div class="ag-pm-details">
-                        <div class="ag-pm-detail-row"><span>${esc(t('pathLabel'))}:</span><span class="ag-pm-detail-val">${esc(p.fsPath || p.path || '--')}</span></div>
-                        <div class="ag-pm-detail-actions">
-                          <button class="ag-pm-btn" data-act="open-dir" data-dir="${esc(p.dir)}">${esc(t('openDir'))}</button>
-                          ${!p.isBuiltin ? (
-                            isConfirm
-                              ? `<button class="ag-pm-btn danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('confirmUninstall'))}</button>
-                                 <button class="ag-pm-btn" data-act="cancel-delete">${esc(t('cancel'))}</button>`
-                              : `<button class="ag-pm-btn danger" data-act="delete" data-dir="${esc(p.dir)}" ${isBusy ? 'disabled' : ''}>${esc(t('uninstall'))}</button>`
-                          ) : ''}
-                        </div>
-                      </div>
-                    ` : ''}
-                  </div>`;
-              }).join('')
-            )}
-          </div>
+          <div class="ag-pm-list-container">${listBodyHtml}</div>
 
           <div class="ag-pm-danger-zone">
             <div>
               <p class="ag-pm-danger-title">${esc(t('selfFooterTitle'))}</p>
               <p class="ag-pm-danger-desc">${esc(t('selfFooterDesc'))}</p>
             </div>
-            <button class="ag-pm-btn danger" data-act="open-self-uninstall">${esc(t('selfUninstallBtn'))}</button>
+            <button type="button" class="ag-pm-btn is-danger" data-act="open-self-uninstall">${esc(t('selfUninstallBtn'))}</button>
           </div>
+
+          ${state.toast ? `<div class="ag-pm-toast ${esc(state.toast.kind)}">${esc(state.toast.msg)}</div>` : ''}
 
           ${state.showSelfUninstallModal ? `
             <div class="ag-pm-modal-backdrop" data-act="close-self-modal-bg">
-              <div class="ag-pm-modal">
-                <h3>${esc(t('selfModalTitle'))}</h3>
+              <div class="ag-pm-modal" role="dialog" aria-modal="true">
+                <div class="ag-pm-modal-hdr">
+                  <h2 class="ag-pm-modal-title">${esc(t('selfModalTitle'))}</h2>
+                  <button type="button" class="ag-pm-modal-close" data-act="close-self-modal" ${state.selfUninstalling ? 'disabled' : ''}>×</button>
+                </div>
                 <p class="ag-pm-modal-desc">${esc(t('selfModalDesc'))}</p>
                 <div class="ag-pm-modal-footer">
-                  <button class="ag-pm-btn" data-act="close-self-modal" ${state.selfUninstalling ? 'disabled' : ''}>${esc(t('cancel'))}</button>
-                  <button class="ag-pm-btn danger" data-act="confirm-self-uninstall" ${state.selfCountdown > 0 || state.selfUninstalling ? 'disabled' : ''}>
+                  <button type="button" class="ag-pm-btn" data-act="close-self-modal" ${state.selfUninstalling ? 'disabled' : ''}>${esc(t('cancel'))}</button>
+                  <button type="button" class="ag-pm-btn is-danger" data-act="confirm-self-uninstall" ${state.selfCountdown > 0 || state.selfUninstalling ? 'disabled' : ''}>
                     ${esc(state.selfUninstalling ? t('selfUninstalling') : (state.selfCountdown > 0 ? t('selfConfirmCountdown', { s: state.selfCountdown }) : t('selfConfirmNow')))}
                   </button>
                 </div>
@@ -401,13 +472,17 @@
 
           ${state.showModal ? `
             <div class="ag-pm-modal-backdrop" data-act="close-modal-bg">
-              <div class="ag-pm-modal">
-                <h3>${esc(t('modalTitle'))}</h3>
+              <div class="ag-pm-modal" role="dialog" aria-modal="true">
+                <div class="ag-pm-modal-hdr">
+                  <h2 class="ag-pm-modal-title">${esc(t('modalTitle'))}</h2>
+                  <button type="button" class="ag-pm-modal-close" data-act="close-modal" ${state.installing ? 'disabled' : ''}>×</button>
+                </div>
+                <p class="ag-pm-modal-desc">${esc(t('modalDesc'))}</p>
                 <div class="ag-pm-field">
                   <label>${esc(t('sourceLabel'))}</label>
                   <div class="ag-pm-input-row">
                     <input class="ag-pm-input" id="ag-pm-src-input" value="${esc(state.installSource)}" placeholder="${esc(t('sourcePlaceholder'))}" />
-                    <button class="ag-pm-btn" data-act="pick-dir">${esc(t('browseDir'))}</button>
+                    <button type="button" class="ag-pm-btn" style="height:36px" data-act="pick-dir">${esc(t('browseDir'))}</button>
                   </div>
                 </div>
                 <div class="ag-pm-field">
@@ -423,34 +498,39 @@
                     <input class="ag-pm-input" id="ag-pm-custom-reg" value="${esc(state.customRegistryUrl)}" placeholder="${esc(t('customRegPlaceholder'))}" />
                   </div>
                 ` : ''}
+                <div class="ag-pm-warn-box">${esc(t('installWarn'))}</div>
                 <div class="ag-pm-modal-footer">
-                  <button class="ag-pm-btn" data-act="close-modal" ${state.installing ? 'disabled' : ''}>${esc(t('cancel'))}</button>
-                  <button class="ag-pm-btn primary" data-act="submit-install" ${state.installing ? 'disabled' : ''}>${esc(state.installing ? t('installing') : t('installSubmit'))}</button>
+                  <button type="button" class="ag-pm-btn" data-act="close-modal" ${state.installing ? 'disabled' : ''}>${esc(t('cancel'))}</button>
+                  <button type="button" class="ag-pm-btn is-primary" data-act="submit-install" ${state.installing ? 'disabled' : ''}>${esc(state.installing ? t('installing') : t('installSubmit'))}</button>
                 </div>
               </div>
             </div>
           ` : ''}
-        </div>`;
+        </section>`;
 
       // Bind events
-      const searchEl = container.querySelector('.ag-pm-search');
+      const searchEl = container.querySelector('.ag-pm-search-input');
       if (searchEl) {
         searchEl.addEventListener('input', (e) => {
           state.query = e.target.value;
           const pos = e.target.selectionStart;
           render();
-          const nextEl = container.querySelector('.ag-pm-search');
+          const nextEl = container.querySelector('.ag-pm-search-input');
           if (nextEl) { nextEl.focus(); try { nextEl.setSelectionRange(pos, pos); } catch {} }
         });
       }
 
-      container.querySelectorAll('[data-lang]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          state.lang = btn.getAttribute('data-lang');
-          void saveSettings({ language: state.lang });
-          render();
+      const langSelect = container.querySelector('.ag-pm-lang-select');
+      if (langSelect) {
+        langSelect.addEventListener('change', (e) => {
+          const nextLang = e.target.value;
+          if (['zh-CN', 'zh-TW', 'en'].includes(nextLang)) {
+            state.lang = nextLang;
+            void saveSettings({ language: state.lang });
+            render();
+          }
         });
-      });
+      }
 
       container.querySelectorAll('[data-filter]').forEach((btn) => {
         btn.addEventListener('click', () => { state.filter = btn.getAttribute('data-filter'); render(); });
@@ -467,7 +547,7 @@
           if (act === 'open-self-uninstall') return void openSelfUninstallModal();
           if (act === 'close-self-modal' || act === 'close-self-modal-bg') return void closeSelfUninstallModal();
           if (act === 'confirm-self-uninstall') return void handleSelfUninstall();
-          if (act === 'refresh') return void loadAll();
+          if (act === 'refresh') return void loadAll(true);
           if (act === 'pin') {
             const nextPin = !state.pinnedToSidebar;
             await saveSettings({ pinnedToSidebar: nextPin });
@@ -510,8 +590,8 @@
       });
     };
 
-    void loadAll();
-    return { reload: loadAll, destroy() { clearTimeout(state._toastTimer); stopSelfCountdown(); container.innerHTML = ''; } };
+    void loadAll(false);
+    return { reload: () => loadAll(false), destroy() { clearTimeout(state._toastTimer); stopSelfCountdown(); container.innerHTML = ''; } };
   }
 
   window.__AgyPluginsUi = { mount };
