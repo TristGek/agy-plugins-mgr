@@ -185,17 +185,19 @@
   fill: currentColor;
 }
 
-.ag-pm-lang-select-wrap {
+.ag-pm-lang-dropdown {
   position: relative;
   display: inline-flex;
   align-items: center;
   height: 32px;
 }
-.ag-pm-lang-select {
-  appearance: none;
-  -webkit-appearance: none;
+.ag-pm-lang-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   height: 32px;
-  padding: 0 28px 0 10px;
+  padding: 0 10px 0 11px;
   border-radius: 8px;
   border: 1px solid var(--ag-pm-border-control);
   background: var(--ag-pm-bg-btn);
@@ -203,26 +205,79 @@
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
-  line-height: 30px;
+  white-space: nowrap;
   cursor: pointer;
-  outline: none;
+  outline: none !important;
+  box-shadow: none !important;
   transition: background 120ms ease, border-color 120ms ease;
 }
-.ag-pm-lang-select:hover {
+.ag-pm-lang-trigger:hover,
+.ag-pm-lang-trigger[aria-expanded="true"] {
   background: var(--ag-pm-bg-btn-hover);
+  border-color: var(--ag-pm-border-control);
 }
-.ag-pm-lang-select:focus {
-  border-color: var(--ag-pm-accent);
+.ag-pm-lang-trigger:focus,
+.ag-pm-lang-trigger:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
-.ag-pm-lang-select-arrow {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-  color: var(--ag-pm-text-muted);
+.ag-pm-lang-trigger-arrow {
   display: inline-flex;
   align-items: center;
+  color: var(--ag-pm-text-muted);
+  transition: transform 140ms ease;
+}
+.ag-pm-lang-trigger[aria-expanded="true"] .ag-pm-lang-trigger-arrow {
+  transform: rotate(180deg);
+}
+.ag-pm-lang-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 124px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--ag-pm-border-control);
+  background: var(--ag-pm-bg-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 60;
+}
+.ag-pm-lang-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ag-pm-text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: background 120ms ease;
+}
+.ag-pm-lang-opt:hover {
+  background: var(--ag-pm-bg-btn-hover);
+}
+.ag-pm-lang-opt.is-selected {
+  background: var(--ag-pm-bg-inset);
+  font-weight: 500;
+}
+.ag-pm-lang-opt-check {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ag-pm-accent);
+  flex-shrink: 0;
 }
 
 /* Full-width Install Entry Card */

@@ -53,6 +53,7 @@
       showModal: false,
       installSource: '',
       installing: false,
+      showLangMenu: false,
       showSelfUninstallModal: false,
       selfCountdown: 3,
       selfUninstalling: false
@@ -403,15 +404,27 @@
               <p class="ag-pm-subtitle">${esc(t('subtitle'))}</p>
             </div>
             <div class="ag-pm-header-actions">
-              <div class="ag-pm-lang-select-wrap">
-                <select class="ag-pm-lang-select" aria-label="Language">
-                  <option value="zh-CN" ${state.lang === 'zh-CN' ? 'selected' : ''}>简体中文</option>
-                  <option value="zh-TW" ${state.lang === 'zh-TW' ? 'selected' : ''}>繁體中文</option>
-                  <option value="en" ${state.lang === 'en' ? 'selected' : ''}>English</option>
-                </select>
-                <span class="ag-pm-lang-select-arrow" aria-hidden="true">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-                </span>
+              <div class="ag-pm-lang-dropdown">
+                <button type="button" class="ag-pm-lang-trigger" data-act="toggle-lang-menu" aria-haspopup="listbox" aria-expanded="${state.showLangMenu ? 'true' : 'false'}">
+                  <span>${state.lang === 'zh-TW' ? '繁體中文' : (state.lang === 'en' ? 'English' : '简体中文')}</span>
+                  <span class="ag-pm-lang-trigger-arrow" aria-hidden="true">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                  </span>
+                </button>
+                ${state.showLangMenu ? `
+                  <div class="ag-pm-lang-menu" role="listbox">
+                    ${[
+                      { code: 'zh-CN', label: '简体中文' },
+                      { code: 'zh-TW', label: '繁體中文' },
+                      { code: 'en', label: 'English' }
+                    ].map((opt) => `
+                      <button type="button" class="ag-pm-lang-opt ${state.lang === opt.code ? 'is-selected' : ''}" data-lang="${opt.code}" role="option" aria-selected="${state.lang === opt.code ? 'true' : 'false'}">
+                        <span>${opt.label}</span>
+                        ${state.lang === opt.code ? '<span class="ag-pm-lang-opt-check" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>' : ''}
+                      </button>
+                    `).join('')}
+                  </div>
+                ` : ''}
               </div>
               ${showPinBtn ? `<button type="button" class="ag-pm-btn ag-pm-pin-icon-btn ${state.pinnedToSidebar ? 'is-pinned' : ''}" data-act="pin" aria-pressed="${state.pinnedToSidebar ? 'true' : 'false'}" title="${esc(state.pinnedToSidebar ? t('unpinTip') : t('pinTip'))}">${pinSvg()}</button>` : ''}
             </div>
@@ -520,17 +533,18 @@
         });
       }
 
-      const langSelect = container.querySelector('.ag-pm-lang-select');
-      if (langSelect) {
-        langSelect.addEventListener('change', (e) => {
-          const nextLang = e.target.value;
+      container.querySelectorAll('[data-lang]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const nextLang = btn.getAttribute('data-lang');
+          state.showLangMenu = false;
           if (['zh-CN', 'zh-TW', 'en'].includes(nextLang)) {
             state.lang = nextLang;
             void saveSettings({ language: state.lang });
             render();
           }
         });
-      }
+      });
 
       container.querySelectorAll('[data-filter]').forEach((btn) => {
         btn.addEventListener('click', () => { state.filter = btn.getAttribute('data-filter'); render(); });
@@ -544,6 +558,12 @@
           const dir = el.getAttribute('data-dir');
           if (act === 'close-modal-bg' && e.target !== el) return;
           if (act === 'close-self-modal-bg' && e.target !== el) return;
+          if (act === 'toggle-lang-menu') {
+            e.stopPropagation();
+            state.showLangMenu = !state.showLangMenu;
+            render();
+            return;
+          }
           if (act === 'open-self-uninstall') return void openSelfUninstallModal();
           if (act === 'close-self-modal' || act === 'close-self-modal-bg') return void closeSelfUninstallModal();
           if (act === 'confirm-self-uninstall') return void handleSelfUninstall();
@@ -590,8 +610,32 @@
       });
     };
 
+    const onDocClick = (e) => {
+      if (state.showLangMenu && !e.target?.closest?.('.ag-pm-lang-dropdown')) {
+        state.showLangMenu = false;
+        render();
+      }
+    };
+    const onDocKeydown = (e) => {
+      if (state.showLangMenu && e.key === 'Escape') {
+        state.showLangMenu = false;
+        render();
+      }
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onDocKeydown);
+
     void loadAll(false);
-    return { reload: () => loadAll(false), destroy() { clearTimeout(state._toastTimer); stopSelfCountdown(); container.innerHTML = ''; } };
+    return {
+      reload: () => loadAll(false),
+      destroy() {
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onDocKeydown);
+        clearTimeout(state._toastTimer);
+        stopSelfCountdown();
+        container.innerHTML = '';
+      }
+    };
   }
 
   window.__AgyPluginsUi = { mount };
