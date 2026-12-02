@@ -5,7 +5,7 @@
   }
 
   function pinSvg() {
-    return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+    return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
   }
 
   function downloadSvg() {
@@ -52,6 +52,8 @@
       busyDir: null,
       toast: null,
       noticeModal: null,
+      restarting: false,
+      reverting: false,
       showModal: false,
       installSource: '',
       installing: false,
@@ -156,6 +158,56 @@
       }
     };
 
+    const handleRestartApp = async () => {
+      if (state.restarting || state.reverting) return;
+      state.restarting = true;
+      render();
+      try {
+        const prepareAction = state.noticeModal?.prepareAction || null;
+        const res = await api.post('/api/app/restart', prepareAction ? { prepareAction } : {});
+        if (res?.ok) {
+          setToast(prepareAction ? t('restartingWithInjectToast') : t('restartingToast'), 'ok');
+        } else {
+          state.restarting = false;
+          const errMsg = String(res?.error || '');
+          const friendly = /^not found$/i.test(errMsg.trim())
+            ? t('restartBackendOutdatedToast')
+            : (errMsg || t('restartFailedToast'));
+          setToast(friendly, 'err');
+        }
+      } catch (err) {
+        state.restarting = false;
+        setToast(err?.message || t('restartFailedToast'), 'err');
+      }
+    };
+
+    const closeNoticeModal = async () => {
+      if (state.restarting || state.reverting) return;
+      const modal = state.noticeModal;
+      if (!modal) return;
+      if (modal.revertToggle) {
+        state.reverting = true;
+        render();
+        try {
+          const { dir, prevEnabled } = modal.revertToggle;
+          const res = await api.post('/api/plugins/toggle', { dir, enabled: prevEnabled });
+          if (res?.ok && Array.isArray(res.plugins)) {
+            state.plugins = res.plugins;
+          }
+          state.noticeModal = null;
+          state.reverting = false;
+          setToast(t('revertedToggleToast'), 'info');
+          return;
+        } catch (err) {
+          state.reverting = false;
+          setToast(err?.message || 'Revert failed', 'err');
+          return;
+        }
+      }
+      state.noticeModal = null;
+      render();
+    };
+
     const loadAll = async (isUserRefresh = false) => {
       state.loading = true;
       render();
@@ -210,20 +262,30 @@
       state.busyDir = plugin.dir;
       render();
       try {
-        const nextEnabled = !plugin.enabled;
+        const prevEnabled = Boolean(plugin.enabled);
+        const nextEnabled = !prevEnabled;
         const res = await api.post('/api/plugins/toggle', { dir: plugin.dir, enabled: nextEnabled });
         if (res?.ok) {
           if (Array.isArray(res.plugins)) state.plugins = res.plugins;
           const displayName = plugin.displayName || plugin.name || plugin.dir;
           if (res.actionRequired === 'reinstall-asar') {
-            state.noticeModal = {
-              kind: 'asar-reinstall',
-              title: t('asarModalTitle'),
-              desc: t('asarModalDesc', { name: displayName }),
-              command: res.installCmd || ''
-            };
+            if (res.canAutoInject !== false && res.prepareAction) {
+              state.noticeModal = {
+                kind: 'restart',
+                title: t('restartModalTitle'),
+                desc: t('asarAutoModalDesc', { name: displayName }),
+                prepareAction: res.prepareAction,
+                revertToggle: null
+              };
+            } else {
+              state.noticeModal = {
+                kind: 'asar-reinstall',
+                title: t('asarModalTitle'),
+                desc: t('asarModalDesc', { name: displayName }),
+                command: res.installCmd || ''
+              };
+            }
           } else if (res.restartRequired || res.restartRecommended) {
-            state.pendingRestartDirs.add(plugin.dir);
             if (!nextEnabled && plugin.dir === 'agy-powertools') {
               try { window.__agyPowertools?.dispose?.(); } catch {}
             }
@@ -233,10 +295,10 @@
               desc: t('restartModalToggleDesc', {
                 name: displayName,
                 state: nextEnabled ? t('stateEnabled') : t('stateDisabled')
-              })
+              }),
+              revertToggle: { dir: plugin.dir, prevEnabled }
             };
           } else {
-            state.pendingRestartDirs.delete(plugin.dir);
             if (!nextEnabled && plugin.dir === 'agy-powertools') {
               try { window.__agyPowertools?.dispose?.(); } catch {}
             }
@@ -366,7 +428,6 @@
                 <span class="ag-pm-item-name">${esc(p.displayName || p.name || p.dir)}</span>
                 ${p.isDesktopExtension ? `<span class="ag-pm-pill is-purple">${esc(t('desktopTag'))}</span>` : ''}
                 ${p.isBuiltin ? `<span class="ag-pm-pill is-purple">${esc(t('builtinTag'))}</span>` : ''}
-                ${state.pendingRestartDirs.has(p.dir) ? `<span class="ag-pm-pill is-warn">${esc(t('pendingRestartTag'))}</span>` : ''}
                 ${p.version ? `<span class="ag-pm-pill">v${esc(p.version)}</span>` : ''}
                 <span class="ag-pm-pill is-dir">${esc(p.dir)}</span>
               </div>
@@ -514,13 +575,18 @@
               <div class="ag-pm-modal" role="dialog" aria-modal="true">
                 <div class="ag-pm-modal-hdr">
                   <h2 class="ag-pm-modal-title">${esc(state.noticeModal.title)}</h2>
-                  <button type="button" class="ag-pm-modal-close" data-act="close-notice-modal">×</button>
+                  <button type="button" class="ag-pm-modal-close" data-act="close-notice-modal" ${state.restarting || state.reverting ? 'disabled' : ''}>×</button>
                 </div>
                 <p class="ag-pm-modal-desc">${esc(state.noticeModal.desc)}</p>
                 ${state.noticeModal.command ? `<div class="ag-pm-code-box">${esc(state.noticeModal.command)}</div>` : ''}
                 <div class="ag-pm-modal-footer">
-                  ${state.noticeModal.command ? `<button type="button" class="ag-pm-btn" data-act="copy-notice-cmd">${esc(t('copyCmdBtn'))}</button>` : ''}
-                  <button type="button" class="ag-pm-btn is-primary" data-act="close-notice-modal">${esc(t('restartModalBtnOk'))}</button>
+                  ${state.noticeModal.kind === 'restart' ? `
+                    <button type="button" class="ag-pm-btn" data-act="close-notice-modal" ${state.restarting || state.reverting ? 'disabled' : ''}>${esc(t('cancel'))}</button>
+                    <button type="button" class="ag-pm-btn is-primary" data-act="restart-app" ${state.restarting || state.reverting ? 'disabled' : ''}>${esc(state.restarting ? (state.noticeModal.prepareAction ? t('restartingWithInjectBtn') : t('restartingBtn')) : t('restartNowBtn'))}</button>
+                  ` : `
+                    ${state.noticeModal.command ? `<button type="button" class="ag-pm-btn" data-act="copy-notice-cmd">${esc(t('copyCmdBtn'))}</button>` : ''}
+                    <button type="button" class="ag-pm-btn is-primary" data-act="close-notice-modal">${esc(t('closeBtn'))}</button>
+                  `}
                 </div>
               </div>
             </div>
@@ -621,10 +687,9 @@
           if (act === 'close-self-modal-bg' && e.target !== el) return;
           if (act === 'close-notice-modal-bg' && e.target !== el) return;
           if (act === 'close-notice-modal' || act === 'close-notice-modal-bg') {
-            state.noticeModal = null;
-            render();
-            return;
+            return void closeNoticeModal();
           }
+          if (act === 'restart-app') return void handleRestartApp();
           if (act === 'copy-notice-cmd' && state.noticeModal?.command) {
             try { await navigator.clipboard.writeText(state.noticeModal.command); } catch {}
             setToast(t('copiedToast'), 'ok');
@@ -691,7 +756,7 @@
     const onDocKeydown = (e) => {
       if (e.key !== 'Escape') return;
       if (state.showLangMenu) { state.showLangMenu = false; render(); return; }
-      if (state.noticeModal) { state.noticeModal = null; render(); return; }
+      if (state.noticeModal && !state.restarting && !state.reverting) { void closeNoticeModal(); return; }
       if (state.showModal && !state.installing) { state.showModal = false; render(); return; }
       if (state.showSelfUninstallModal && !state.selfUninstalling) { closeSelfUninstallModal(); }
     };

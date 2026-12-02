@@ -153,7 +153,7 @@
     btn.id = PIN_ID;
     btn.type = 'button';
     btn.className =
-      'agy-button agy-button-custom inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer flex-grow w-full justify-start font-normal min-w-0 gap-1.5 px-2 rounded-lg py-1.5 bg-transparent text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground ag-pm-sidebar-pin-item' +
+      'agy-button agy-button-custom inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer shrink-0 w-full justify-start font-normal min-w-0 gap-1.5 px-2 rounded-lg py-1.5 bg-transparent text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground ag-pm-sidebar-pin-item' +
       (workspaceOpen ? ' active' : '');
     btn.innerHTML =
       '<span class="shrink-0 flex items-center">' +
@@ -311,6 +311,21 @@
     }
   }
 
+  function hideSettingsChild(child) {
+    if (!child || isProtectedContentNode(child)) return;
+    if (child.getAttribute?.(HIDDEN_ATTR) === 'true' && child.hidden === true && child.style?.display === 'none') return;
+    if (!hiddenSettingsSiblings.some((item) => item.el === child)) {
+      hiddenSettingsSiblings.push({
+        el: child,
+        prevDisplay: child.style?.display || '',
+        prevHidden: Boolean(child.hidden)
+      });
+    }
+    child.setAttribute?.(HIDDEN_ATTR, 'true');
+    child.hidden = true;
+    if (child.style) child.style.display = 'none';
+  }
+
   function openSettingsPane(contentPane) {
     if (!contentPane) return;
     if (settingsOpen && activeSettingsContentPane === contentPane && document.getElementById(SETTINGS_PANE_ID)) return;
@@ -319,15 +334,7 @@
     activeSettingsContentPane = contentPane;
     hiddenSettingsSiblings = [];
     for (const child of Array.from(contentPane.children || [])) {
-      if (isProtectedContentNode(child)) continue;
-      hiddenSettingsSiblings.push({
-        el: child,
-        prevDisplay: child.style?.display || '',
-        prevHidden: Boolean(child.hidden)
-      });
-      child.setAttribute?.(HIDDEN_ATTR, 'true');
-      child.hidden = true;
-      if (child.style) child.style.display = 'none';
+      hideSettingsChild(child);
     }
 
     const pane = document.createElement('div');
@@ -352,7 +359,15 @@
   function syncSettingsMenu() {
     const targets = findSettingsTargets();
     if (!targets) {
-      if (settingsOpen) closeSettingsPane();
+      if (settingsOpen) {
+        const pane = document.getElementById(SETTINGS_PANE_ID);
+        const stillMounted = Boolean(
+          pane && activeSettingsContentPane &&
+          document.body?.contains?.(pane) &&
+          document.body?.contains?.(activeSettingsContentPane)
+        );
+        if (!stillMounted) closeSettingsPane();
+      }
       return;
     }
 
@@ -360,9 +375,17 @@
     const label = getPinLabel();
     const existingBtn = document.getElementById(SETTINGS_NAV_ID);
 
+    if (settingsOpen && activeSettingsContentPane) {
+      for (const child of Array.from(activeSettingsContentPane.children || [])) {
+        hideSettingsChild(child);
+      }
+    }
+
     if (existingBtn && document.body?.contains?.(existingBtn)) {
       const labelEl = existingBtn.querySelector?.('.ag-pm-settings-nav-label');
       setTextIfChanged(labelEl || existingBtn, label);
+      setAttrIfChanged(existingBtn, 'data-active', settingsOpen ? 'true' : 'false');
+      setAttrIfChanged(existingBtn, 'aria-selected', settingsOpen ? 'true' : 'false');
       return;
     }
 
@@ -458,13 +481,15 @@
     try {
       if (workspaceOpen) {
         const sidebar = findSidebarRoot();
-        if (sidebar && sidebar.contains?.(e.target) && !e.target?.closest?.('#' + PIN_ID)) {
+        const navTrigger = e.target?.closest?.('button, a, [role="button"], [role="treeitem"]');
+        if (sidebar && sidebar.contains?.(e.target) && navTrigger && !e.target?.closest?.('#' + PIN_ID)) {
           closeWorkspace();
         }
       }
       if (settingsOpen) {
         const settingsSidebar = document.querySelector?.('[data-testid="settings-sidebar"]');
-        if (settingsSidebar && settingsSidebar.contains?.(e.target) && !e.target?.closest?.('#' + SETTINGS_NAV_ID)) {
+        const tabTrigger = e.target?.closest?.('button, [role="tab"], a');
+        if (settingsSidebar && settingsSidebar.contains?.(e.target) && tabTrigger && !e.target?.closest?.('#' + SETTINGS_NAV_ID)) {
           closeSettingsPane();
         }
       }
@@ -491,7 +516,11 @@
     runSafeSync();
 
     if (typeof MutationObserver === 'function' && document.body) {
-      observer = new MutationObserver(() => {
+      observer = new MutationObserver((mutations) => {
+        if (Array.isArray(mutations) && mutations.length > 0) {
+          const hasExternal = mutations.some((m) => !isPluginOwnedNode(m.target));
+          if (!hasExternal) return;
+        }
         scheduleSync();
       });
       observer.observe(document.body, { childList: true, subtree: true });
@@ -519,6 +548,8 @@
   window.__agyPluginsMgr = {
     buildId: cfg.buildId || '',
     apiToken: cfg.apiToken || '',
+    instanceId: cfg.instanceId || '',
+    instanceStartedAt: Number(cfg.instanceStartedAt || 0),
     openWorkspace,
     closeWorkspace,
     syncPin: syncSidebarPin,

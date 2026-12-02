@@ -13,7 +13,9 @@
   --ag-pm-text-muted: var(--muted-foreground, #6B7280);
   --ag-pm-switch-off: color-mix(in oklab, var(--foreground, #111827) 22%, transparent);
   --ag-pm-switch-knob: #FFFFFF;
-  --ag-pm-accent: var(--primary, #2F75C3);
+  --ag-pm-accent: #2563EB;
+  --ag-pm-accent-hover: #1D4ED8;
+  --ag-pm-accent-fg: #FFFFFF;
   --ag-pm-purple: #6D28D9;
   --ag-pm-purple-bg: rgba(109, 40, 217, 0.10);
   --ag-pm-ok: #059669;
@@ -41,6 +43,9 @@
 
 .dark .ag-pm-page,
 [data-theme="dark"] .ag-pm-page {
+  --ag-pm-accent: #3B82F6;
+  --ag-pm-accent-hover: #2563EB;
+  --ag-pm-accent-fg: #FFFFFF;
   --ag-pm-purple: #A78BFA;
   --ag-pm-purple-bg: rgba(167, 139, 250, 0.14);
   --ag-pm-ok: #34D399;
@@ -122,66 +127,81 @@
 }
 
 /* Buttons */
-.ag-pm-btn {
+.ag-pm-page .ag-pm-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   height: 30px;
-  padding: 0 11px;
+  padding: 0 12px;
   border-radius: 7px;
   border: 1px solid var(--ag-pm-border-control);
-  background: var(--ag-pm-bg-btn);
+  background-color: var(--ag-pm-bg-btn);
+  background-image: none;
   color: var(--ag-pm-text-primary);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  outline: none;
+  box-shadow: none;
+  appearance: none;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
 }
-.ag-pm-btn:hover:not(:disabled) {
-  background: var(--ag-pm-bg-btn-hover);
+.ag-pm-page .ag-pm-btn:hover:not(:disabled) {
+  background-color: var(--ag-pm-bg-btn-hover);
 }
-.ag-pm-btn:disabled {
+.ag-pm-page .ag-pm-btn:focus,
+.ag-pm-page .ag-pm-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ag-pm-accent) 32%, transparent);
+}
+.ag-pm-page .ag-pm-btn:disabled {
   opacity: 0.52;
   cursor: not-allowed;
 }
-.ag-pm-btn.is-primary {
-  background: var(--ag-pm-accent);
+.ag-pm-page .ag-pm-btn.is-primary {
+  background-color: var(--ag-pm-accent);
   border-color: var(--ag-pm-accent);
-  color: #FFFFFF;
+  color: var(--ag-pm-accent-fg);
 }
-.ag-pm-btn.is-primary:hover:not(:disabled) {
-  filter: brightness(0.92);
+.ag-pm-page .ag-pm-btn.is-primary:hover:not(:disabled) {
+  background-color: var(--ag-pm-accent-hover);
+  border-color: var(--ag-pm-accent-hover);
+  color: var(--ag-pm-accent-fg);
 }
-.ag-pm-btn.is-danger {
+.ag-pm-page .ag-pm-btn.is-danger {
   color: var(--ag-pm-danger);
   border-color: var(--ag-pm-danger-border);
-  background: var(--ag-pm-danger-bg);
+  background-color: var(--ag-pm-danger-bg);
 }
-.ag-pm-btn.is-danger:hover:not(:disabled) {
+.ag-pm-page .ag-pm-btn.is-danger:hover:not(:disabled) {
   filter: brightness(0.95);
 }
 
-.ag-pm-pin-icon-btn {
+.ag-pm-page .ag-pm-btn.ag-pm-pin-icon-btn {
   width: 32px;
   height: 32px;
   padding: 0;
   border-radius: 8px;
   color: var(--ag-pm-text-secondary);
+  flex-shrink: 0;
 }
-.ag-pm-pin-icon-btn svg {
-  width: 16px;
-  height: 16px;
+.ag-pm-page .ag-pm-pin-icon-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
   transform: rotate(45deg);
   transition: transform 140ms ease, fill 120ms ease;
 }
-.ag-pm-pin-icon-btn.is-pinned {
+.ag-pm-page .ag-pm-pin-icon-btn.is-pinned {
   color: var(--ag-pm-accent);
   border-color: color-mix(in oklab, var(--ag-pm-accent) 42%, transparent);
-  background: color-mix(in oklab, var(--ag-pm-accent) 11%, transparent);
+  background-color: color-mix(in oklab, var(--ag-pm-accent) 11%, transparent);
 }
-.ag-pm-pin-icon-btn.is-pinned svg {
+.ag-pm-page .ag-pm-pin-icon-btn.is-pinned svg {
   fill: currentColor;
 }
 
@@ -387,7 +407,7 @@
   color: var(--ag-pm-text-primary);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
-.ag-pm-refresh-btn {
+.ag-pm-page .ag-pm-btn.ag-pm-refresh-btn {
   height: 32px;
   min-width: 58px;
 }
@@ -766,8 +786,15 @@
 .ag-pm-modal-footer {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
   margin-top: 4px;
+}
+.ag-pm-page .ag-pm-modal-footer .ag-pm-btn {
+  min-width: 72px;
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
 }
 
 /* Host Mount Containers */
